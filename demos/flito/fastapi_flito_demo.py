@@ -123,6 +123,7 @@ DEMO_DIR = os.path.dirname(os.path.abspath(__file__))
 if DEMO_DIR not in sys.path:
     sys.path.insert(0, DEMO_DIR)
 import model_menu  # noqa: E402
+from inference_runtime import default_compile_enabled, select_sampler  # noqa: E402
 
 from lito.eval_scripts import st_paper_utils
 from lito.eval_scripts.st_model_utils import load_model
@@ -174,6 +175,7 @@ class ModelSlot:
     # checkpoint, the generator this slot serves.
     checkpoint_filename: T.Optional[str] = None
     multi_generator: T.Optional[str] = None
+    compile_model: bool = True
 
 
 model_slots: T.Dict[str, ModelSlot] = {}
@@ -586,6 +588,7 @@ def load_model_slot(
         sampling_recipe=sampling_recipe,
         checkpoint_filename=mdict.get("checkpoint_filename"),
         multi_generator=mdict.get("multi_generator"),
+        compile_model=compile_model,
     )
     print(
         f"[Model:{model_id}] display_name={slot.display_name!r} (from {name_dict['name_source']}), "
@@ -1351,7 +1354,7 @@ def generate_3d_with_progress(
     if device.type == "cuda":
         with torch.no_grad(), torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=True):
             if inference_mode == "flow_matching":
-                out_dict = model.inference_sample_latent(
+                out_dict = select_sampler(model, "inference_sample_latent", slot.compile_model)(
                     cond_rgba=cond_rgba.unsqueeze(0).unsqueeze(0),  # (b=1, q=1, h, w, 4rgba) [0, 1] rgb is straight
                     ode_sampling_method=ode_sampling_method,
                     ode_num_steps=sampling_steps,
@@ -1359,13 +1362,13 @@ def generate_3d_with_progress(
                     use_ema=recipe_flow_use_ema,
                 )
             elif inference_mode == "meanflow":
-                out_dict = model.inference_sample_latent_imf(
+                out_dict = select_sampler(model, "inference_sample_latent_imf", slot.compile_model)(
                     cond_rgba=cond_rgba.unsqueeze(0).unsqueeze(0),  # (b=1, q=1, h, w, 4rgba) [0, 1] rgb is straight
                     ode_num_steps=sampling_steps,
                     use_ema=True,
                 )
             elif inference_mode == "meanflow_noema":
-                out_dict = model.inference_sample_latent_imf(
+                out_dict = select_sampler(model, "inference_sample_latent_imf", slot.compile_model)(
                     cond_rgba=cond_rgba.unsqueeze(0).unsqueeze(0),  # (b=1, q=1, h, w, 4rgba) [0, 1] rgb is straight
                     ode_num_steps=sampling_steps,
                     use_ema=False,
@@ -2719,6 +2722,12 @@ def choose_checkpoints(args: argparse.Namespace) -> T.Optional[T.List[str]]:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="FLiTo image to 3D demo")
     parser.add_argument(
+        "--compile",
+        action=argparse.BooleanOptionalAction,
+        default=default_compile_enabled(sys.platform),
+        help="Compile the model and CUDA samplers. Defaults to off on Windows; on elsewhere.",
+    )
+    parser.add_argument(
         "--port",
         type=int,
         default=7860,
@@ -2989,6 +2998,7 @@ if __name__ == "__main__":
             download_dir_root=os.path.abspath(os.path.join("artifacts", "checkpoints")),
             multi_sampler=multi_sampler,
             name=name,
+            compile_model=args.compile,
         )
     if args.img_resolution:
         for slot in model_slots.values():

@@ -1,0 +1,12 @@
+[workspace]
+name = "flito-windows-inference"
+channels = ["conda-forge"]
+platforms = ["win-64"]
+
+[dependencies]
+python = "3.11.*"
+pip = "*"
+cmake = "*"
+ninja = "*"
+setuptools = ">=61,<81"
+wheel = "*"
